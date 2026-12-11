@@ -1683,7 +1683,46 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
   );
 }
 
+const PHASE_NUTRITION={
+  1:{name:'PHASE 1 - RESTORE',headline:'Burn about 2x more than you eat',mode:'max',ratio:0.5,floor:0,
+    bullets:['Eat roughly half of what you burn each day.','Protein with every meal.','Fewer carbs, and cut added sugar.','Keep sodium low.','Eat real, whole, healthy food.'],
+    skelly:'Phase 1 nutrition rule: eat about half of the calories burned that day (burn about 2x what you eat), high protein, low carbs, low added sugar, low sodium, whole foods. The target is exactly half of calories burned.'},
+  2:{name:'PHASE 2 - CONDITION',headline:'You burn a lot. Fuel up, but stay lean.',mode:'about',ratio:0.6,floor:0,
+    bullets:['Eat about 60% of what you burn. Example: burn 5,000, eat about 3,000.','Eat carbs BEFORE your workout so you perform.','Get your carbs from fruit when you can.','Keep protein high after training.','Keep added sugar and sodium low.'],
+    skelly:'Phase 2 nutrition rule: eat about 60% of calories burned that day (example: burn 5000, eat about 3000). Eat carbs before workouts, ideally from fruit. Keep protein high after training. Low added sugar and sodium.'},
+  3:{name:'PHASE 3 - STRENGTHEN',headline:'Eat more than you burn. Protein first.',mode:'min',ratio:1.1,floor:0,
+    bullets:['Eat more calories than you burn to build strength and size.','Make it protein-centric, mostly meat.','Put carbs around your training.','Keep food clean and consistent.']
+    ,skelly:'Phase 3 nutrition rule: eat MORE calories than burned that day (about 10% over), protein-centric and mostly meat, carbs around training, clean consistent food.'}
+};
+
+function energyStatus(phase,burned,eaten){
+  const plan=PHASE_NUTRITION[phase]||PHASE_NUTRITION[1];
+  if(!(burned>0))return null;
+  let target=Math.round(burned*plan.ratio);
+  if(plan.mode==='max'||plan.mode==='about')target=Math.max(target,plan.floor);
+  let state,msg;
+  if(plan.mode==='max'){
+    if(eaten===0){state='info';msg='Log your food to see how you did.';}
+    else if(eaten<=target){state='good';msg='On target. You are burning '+(burned/eaten).toFixed(1)+'x what you eat.'+(eaten<1000?' Heads up: under 1,000 kcal is very low, so make sure you are not under-eating.':'');}
+    else{state='over';msg=(eaten-target).toLocaleString()+' kcal over your Phase 1 limit. Want to eat that much? Burn about '+Math.max(0,Math.round(eaten/plan.ratio-burned)).toLocaleString()+' more calories to make it balance.';}
+  }else if(plan.mode==='about'){
+    if(eaten===0){state='info';msg='Log your food to see how you did.';}
+    else if(eaten<target*0.9){state='warn';msg='You are under-fueling for Phase 2. Eat about '+(target-eaten).toLocaleString()+' more kcal, carbs before your workout.';}
+    else if(eaten<=target*1.1){state='good';msg='Right on target for Phase 2.';}
+    else{state='over';msg=(eaten-target).toLocaleString()+' kcal over target. Want to eat that much? Burn about '+Math.max(0,Math.round(eaten/plan.ratio-burned)).toLocaleString()+' more calories to make it balance.';}
+  }else{
+    if(eaten===0){state='info';msg='Log your food to see how you did.';}
+    else if(eaten>=target){state='good';msg='You ate more than you burned. Make sure it was protein-heavy.';}
+    else{state='warn';msg='Eat about '+(target-eaten).toLocaleString()+' more kcal to be in a surplus.';}
+  }
+  return{target,state,msg,verb:plan.mode==='max'?'Eat up to':plan.mode==='min'?'Eat at least':'Eat about'};
+}
+
 function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
+  const [burned,setBurned]=useState('');
+  const [foodNote,setFoodNote]=useState('');
+  const [energySaved,setEnergySaved]=useState(false);
+  const [showPlan,setShowPlan]=useState(false);
   const [meals,setMeals]=useState([]);
   const [loading,setLoading]=useState(true);
   const [adding,setAdding]=useState(false);
@@ -1784,14 +1823,35 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
     const{data}=await sb.from('daily_logs').select('meals,id,food_reviewed').eq('user_id',user.id).eq('date',today).maybeSingle();
     setMeals(data?.meals||[]);
     setAlreadyReviewed(!!data?.food_reviewed);
+    try{
+      const r=await sb.from('daily_logs').select('calories_burned,food_note').eq('user_id',user.id).eq('date',today).maybeSingle();
+      if(!r.error){
+        setBurned(r.data?.calories_burned!=null?String(r.data.calories_burned):'');
+        setFoodNote(r.data?.food_note||'');
+        setEnergySaved(r.data?.calories_burned!=null);
+      }
+    }catch(e){}
     setLoading(false);
+  };
+
+  const saveEnergy=async()=>{
+    const b=parseFloat(burned);
+    if(!(b>=0))return;
+    try{
+      await sb.from('daily_logs').upsert({user_id:user.id,date:today,calories_burned:b,food_note:foodNote.trim()||null},{onConflict:'user_id,date'});
+      setEnergySaved(true);
+    }catch(e){alert("Couldn't save. Try again.");}
   };
 
   const askSkellyToReview=async()=>{
     if(meals.length===0||alreadyReviewed)return;
     setReviewing(true);
-    const mealList=meals.map(m=>m.name+' ('+m.cal+' kcal, '+m.protein+'g protein)').join(', ');
-    const msg='Here is everything I ate today: '+mealList+'. Was this a healthy day overall for someone in Phase 1 restore training? Respond with ONLY JSON: {"healthy":true,"feedback":"one short sentence"}';
+    const mealList=meals.map(m=>m.name+' ('+m.cal+' kcal, '+m.protein+'g protein, '+(m.carbs||0)+'g carbs)').join(', ');
+    const ph=profile?.phase||1;
+    const planInfo=PHASE_NUTRITION[ph]||PHASE_NUTRITION[1];
+    const burnedNum=parseFloat(burned)||0;
+    const eatenNum=meals.reduce((a,m)=>a+(m.cal||0),0);
+    const msg='Here is everything I ate today: '+mealList+'. '+(foodNote?'Notes on the food: '+foodNote+'. ':'')+(burnedNum>0?'I burned about '+burnedNum+' kcal today and ate '+eatenNum+' kcal. ':'')+planInfo.skelly+' Judge this day against that rule. Was it a healthy day for Phase '+ph+'? Respond with ONLY JSON: {"healthy":true,"feedback":"one short sentence"}';
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
@@ -1898,6 +1958,51 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
         h('button',{onClick:()=>setSettingGoals(false),className:'btn',style:{padding:'12px 16px',background:C.border,borderRadius:10,color:C.silverDim,fontSize:14}},'Cancel')
       )
     ),
+    (()=>{
+      const ph=profile?.phase||1;
+      const plan=PHASE_NUTRITION[ph]||PHASE_NUTRITION[1];
+      const eatenNow=meals.reduce((a,m)=>a+(m.cal||0),0);
+      const burnedNum=parseFloat(burned)||0;
+      const st=energyStatus(ph,burnedNum,eatenNow);
+      const stColor=!st?C.silverDim:st.state==='good'?C.success:st.state==='info'?C.silver:st.state==='warn'?C.warning:C.danger;
+      return h('div',null,
+        h('div',{style:{background:'#22C55E0D',border:'1px solid #22C55E30',borderRadius:16,padding:'14px 16px',marginBottom:12}},
+          h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+            h('div',null,
+              h('div',{style:{fontSize:10,color:C.success,fontWeight:800,letterSpacing:1.5,marginBottom:3}},plan.name+' FUEL PLAN'),
+              h('div',{style:{fontSize:14,fontWeight:800,color:C.silverBright}},plan.headline)
+            ),
+            h('button',{onClick:()=>setShowPlan(v=>!v),className:'btn',style:{background:'none',color:C.blue,fontSize:12,fontWeight:700}},showPlan?'Hide':'Rules')
+          ),
+          showPlan&&h('div',{style:{marginTop:10}},plan.bullets.map((b,i)=>h('div',{key:i,style:{fontSize:12,color:C.silver,lineHeight:1.5,marginBottom:4}},'• '+b)))
+        ),
+        h('div',{style:{background:C.navyLight,borderRadius:16,padding:16,border:'1px solid #2A3447',marginBottom:16}},
+          h('div',{style:{fontSize:11,color:C.blue,fontWeight:700,letterSpacing:1.5,marginBottom:12}},'TODAY\'S ENERGY'),
+          h('div',{style:{fontSize:11,color:C.silverDim,marginBottom:6,fontWeight:600}},'CALORIES YOU BURNED TODAY'),
+          h('input',{value:burned,onChange:e=>{setBurned(e.target.value);setEnergySaved(false);},placeholder:'e.g. 2800',type:'number',inputMode:'numeric',style:{...inp,marginBottom:10}}),
+          h('div',{style:{fontSize:11,color:C.silverDim,marginBottom:6,fontWeight:600}},'WHAT KIND OF FOOD DID YOU EAT? (optional)'),
+          h('input',{value:foodNote,onChange:e=>{setFoodNote(e.target.value);setEnergySaved(false);},placeholder:'e.g. chicken, rice, fruit, eggs',style:{...inp,marginBottom:10}}),
+          h('button',{onClick:saveEnergy,disabled:!(parseFloat(burned)>=0)||burned==='',className:'btn',style:{width:'100%',padding:'12px 0',background:energySaved?C.border:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:10,color:energySaved?C.silverDim:'#fff',fontSize:13,fontWeight:800,marginBottom:st?12:0}},energySaved?'SAVED':'SAVE'),
+          st&&h('div',null,
+            h('div',{style:{display:'flex',gap:10,marginBottom:10}},
+              h('div',{style:{flex:1,background:C.navy,borderRadius:10,padding:'10px 12px',textAlign:'center'}},
+                h('div',{style:{fontSize:10,color:C.silverDim,fontWeight:700}},'BURNED'),
+                h('div',{style:{fontSize:18,fontWeight:900,color:C.white}},burnedNum.toLocaleString())
+              ),
+              h('div',{style:{flex:1,background:C.navy,borderRadius:10,padding:'10px 12px',textAlign:'center'}},
+                h('div',{style:{fontSize:10,color:C.silverDim,fontWeight:700}},'ATE'),
+                h('div',{style:{fontSize:18,fontWeight:900,color:C.white}},eatenNow.toLocaleString())
+              ),
+              h('div',{style:{flex:1,background:C.navy,borderRadius:10,padding:'10px 12px',textAlign:'center'}},
+                h('div',{style:{fontSize:10,color:C.silverDim,fontWeight:700}},st.verb.toUpperCase()),
+                h('div',{style:{fontSize:18,fontWeight:900,color:stColor}},st.target.toLocaleString())
+              )
+            ),
+            h('div',{style:{fontSize:12,color:stColor,fontWeight:700,lineHeight:1.5}},st.msg)
+          )
+        )
+      );
+    })(),
     h('div',{style:{background:C.navyLight,borderRadius:20,padding:20,display:'flex',alignItems:'center',gap:20,marginBottom:16}},
       h('div',{style:{position:'relative',width:80,height:80,flexShrink:0}},
         h('svg',{width:'80',height:'80',viewBox:'0 0 80 80'},
