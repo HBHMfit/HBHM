@@ -14,6 +14,8 @@
 body{background:#0D1117;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;color:#E8ECF4}
 ::-webkit-scrollbar{display:none}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes fadeUp{0%{opacity:0;transform:translateY(14px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes fadeIn{0%{opacity:0}100%{opacity:1}}
 @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .btn{border:none;cursor:pointer;font-family:inherit}
 input{font-family:inherit}
@@ -109,7 +111,7 @@ const S={
   ONBOARDING:'onboarding',PAYMENT:'payment',ASSESSMENT:'assessment',
   DASH:'dash',WORKOUT:'workout',EXERCISE:'exercise',
   COACH:'coach',NUTRITION:'nutrition',PROGRESS:'progress',
-  LEADERBOARD:'leaderboard',PROFILE:'profile',TRAINER:'trainer',GRADES:'grades',MAKEUP:'makeup'
+  LEADERBOARD:'leaderboard',PROFILE:'profile',TRAINER:'trainer',GRADES:'grades',MAKEUP:'makeup',JOURNAL:'journal'
 };
 
 const NONNEG_INCREMENTS={pushups:10,dips:5,squats:10,calfraises:25,situps:25,crunches:25,vsits:20,sideplanks:20,pullups:5,chinups:5,run:0.25};
@@ -198,7 +200,7 @@ function BottomNav({screen,setScreen}){
     {id:S.WORKOUT,icon:'💪',label:'Workout'},
     {id:S.COACH,icon:'💀',label:'Coach'},
     {id:S.NUTRITION,icon:'🥗',label:'Nutrition'},
-    {id:S.PROGRESS,icon:'📸',label:'Progress'},
+    {id:S.JOURNAL,icon:'📓',label:'Journal'},
     {id:S.LEADERBOARD,icon:'🏆',label:'Ranks'}
   ];
   return h('div',{style:{position:'fixed',bottom:0,left:'50%',transform:'translateX(-50%)',width:'100%',maxWidth:430,background:C.navy,borderTop:'1px solid #1C2535',display:'flex',justifyContent:'space-around',padding:'10px 0 22px',zIndex:100}},
@@ -932,7 +934,31 @@ function GradesScreen({setScreen,user,profile}){
   );
 }
 
-function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,setTierNotice}){
+function journeyDay(profile){
+  try{
+    if(!profile||!profile.created_at)return 1;
+    const st=new Date(profile.created_at);st.setHours(0,0,0,0);
+    const now=new Date();now.setHours(0,0,0,0);
+    return Math.max(1,Math.round((now-st)/86400000)+1);
+  }catch(e){return 1;}
+}
+function dayNumberFor(profile,dateStr){
+  try{
+    const st=new Date(profile.created_at);st.setHours(0,0,0,0);
+    const p=String(dateStr).slice(0,10).split('-');
+    const d=new Date(+p[0],+p[1]-1,+p[2]);
+    return Math.max(1,Math.round((d-st)/86400000)+1);
+  }catch(e){return 1;}
+}
+const TYPE_ORDER=['stretch','pilates','core','bodycontrol','conditioning'];
+const TYPE_LABEL={stretch:'Stretch',pilates:'Pilates',core:'Core',bodycontrol:'Body Control',conditioning:'Conditioning'};
+const TYPE_COLOR={stretch:'#22C55E',pilates:'#A855F7',core:'#EC4899',bodycontrol:'#14B8A6',conditioning:'#F59E0B'};
+function typeKey(t){return String(t||'').toLowerCase().replace(/[^a-z]/g,'');}
+
+function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,setTierNotice,workouts}){
+  const [sessionDone,setSessionDone]=useState({});
+  const [sessionLog,setSessionLog]=useState(null);
+  const [showAllSession,setShowAllSession]=useState(false);
   const tier=profile?.tier||1;
   const TIERS=nonnegTiers||NONNEG_TIERS;
   const NONNEG=profile?.nonneg_items||TIERS[tier]||TIERS[1];
@@ -947,6 +973,13 @@ function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,se
   const [saving,setSaving]=useState(false);
   const [today,setToday]=useState(getLocalDate());
   const [tierGrade,setTierGrade]=useState(null);
+
+  useEffect(()=>{
+    if(!user)return;
+    sb.from('daily_logs').select('workout_picks,workout_picks_completed').eq('user_id',user.id).eq('date',today).maybeSingle().then(({data})=>{
+      setSessionLog(data||null);setSessionDone((data&&data.workout_picks_completed)||{});
+    });
+  },[user,today]);
 
   useEffect(()=>{
     if(!user||!profile)return;
@@ -1156,6 +1189,25 @@ function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,se
           h('button',{onClick:()=>setTierNotice(null),className:'btn',style:{padding:'8px 14px',background:'transparent',border:'1px solid #2A3447',borderRadius:8,color:C.silverDim,fontSize:12,fontWeight:700}},'Dismiss')
         )
       ),
+      (function(){
+        const jd=journeyDay(profile);
+        let tierDay=null;
+        if(profile?.tier_started_at){
+          const sp=String(profile.tier_started_at).slice(0,10).split('-');
+          const st=new Date(+sp[0],+sp[1]-1,+sp[2]);const nw=new Date();nw.setHours(0,0,0,0);
+          tierDay=Math.min(30,Math.max(1,Math.round((nw-st)/86400000)+1));
+        }
+        return h('div',{style:{background:'#141B26',border:'1px solid #2A3447',borderRadius:20,padding:'22px 20px',marginBottom:16}},
+          h('div',{style:{fontSize:11,fontWeight:800,letterSpacing:2,color:'#60A5FA'}},'PHASE '+(profile?.phase||1)+' \u00B7 TIER '+tier),
+          h('div',{style:{display:'flex',alignItems:'baseline',gap:10,marginTop:10}},
+            h('div',{style:{fontSize:60,fontWeight:900,lineHeight:1,color:C.white}},'Day '+jd),
+            tierDay&&h('div',{style:{fontSize:13,fontWeight:600,color:C.silverDim}},'tier day '+tierDay+' of 30')
+          ),
+          h('div',{style:{marginTop:10,fontSize:19,lineHeight:1.3,fontWeight:800,color:C.silverBright}},jd===1?'Day one of becoming the best version of yourself.':'Another day of becoming the best version of yourself.'),
+          tierDay&&h('div',{style:{marginTop:14,height:6,background:'#2A3447',borderRadius:3,overflow:'hidden'}},h('div',{style:{width:(tierDay/30*100)+'%',height:'100%',background:C.blue}})),
+          h('button',{onClick:()=>setScreen(S.JOURNAL),className:'btn',style:{marginTop:14,background:'none',padding:0,color:'#60A5FA',fontSize:13,fontWeight:700}},'Write today\'s journal entry \u203A')
+        );
+      })(),
       h('div',{style:{display:'flex',gap:12,marginBottom:20}},
         h('div',{style:{flex:1,background:'#3B82F610',border:'1px solid #3B82F630',borderRadius:16,padding:'14px 16px'}},
           h('div',{style:{fontSize:32}},'🔥'),
@@ -1172,6 +1224,56 @@ function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,se
           h('div',{style:{fontSize:tierGrade&&tierGrade.pct!==null?24:14,fontWeight:900,color:tierGrade&&tierGrade.pct!==null?gradeColor(tierGrade.pct):C.success}},tierGrade&&tierGrade.pct!==null?tierGrade.pct+'%':'Tier '+tier),
           h('div',{style:{fontSize:11,color:C.silverDim}},'Tier '+tier+' grade')
         )
+      ),
+      (function(){
+        let picks=(sessionLog&&sessionLog.workout_picks&&sessionLog.workout_picks.length)?sessionLog.workout_picks:null;
+        if(!picks&&profile?.weekly_plan){
+          try{
+            const d=new Date();const day=d.getDay();const diff=day===0?-6:1-day;const mon=new Date(d);mon.setDate(d.getDate()+diff);
+            const ms=mon.getFullYear()+'-'+String(mon.getMonth()+1).padStart(2,'0')+'-'+String(mon.getDate()).padStart(2,'0');
+            const key=['mon','tue','wed','thu','fri','sat','sun'][(d.getDay()+6)%7];
+            if(profile.weekly_plan_week_start===ms)picks=(profile.weekly_plan[key]&&profile.weekly_plan[key].picks)||null;
+          }catch(e){}
+        }
+        const list=(workouts||[]);
+        if(!picks||!picks.length){
+          return h('div',{style:{background:C.navyLight,border:'1px solid #2A3447',borderRadius:16,padding:16,marginBottom:20}},
+            h('div',{style:{fontSize:16,fontWeight:800,color:C.silverBright}},'Today\'s session'),
+            h('div',{style:{fontSize:13,color:C.silverDim,marginTop:4,lineHeight:1.5}},'No workout plan for this week yet. Build your week and your session will show up here in order.'),
+            h('button',{onClick:()=>setScreen(S.WORKOUT),className:'btn',style:{marginTop:12,width:'100%',padding:'14px',background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:14,fontWeight:800}},'Build my week')
+          );
+        }
+        const rows=picks.map((n,i)=>{const w=list.find(x=>x.name===n);return{name:n,type:w?typeKey(w.type):'',dur:w?w.duration:null,done:!!sessionDone[n],i};});
+        rows.sort((a,b)=>{const ai=TYPE_ORDER.indexOf(a.type),bi=TYPE_ORDER.indexOf(b.type);return (ai<0?9:ai)-(bi<0?9:bi)||a.i-b.i;});
+        const doneN=rows.filter(r=>r.done).length;
+        const mins=rows.reduce((t,r)=>t+(parseInt(r.dur)||0),0);
+        const shown=showAllSession?rows:rows.slice(0,8);
+        return h('div',{style:{marginBottom:20}},
+          h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:12}},
+            h('div',{style:{fontSize:18,fontWeight:800,color:C.silverBright}},'Today\'s session'),
+            h('div',{style:{fontSize:12,fontWeight:700,color:C.silverDim}},doneN+' of '+rows.length+(mins?' \u00B7 '+mins+' min':''))
+          ),
+          h('div',{style:{display:'flex',flexDirection:'column',gap:8}},
+            shown.map((r,idx)=>{
+              const col=TYPE_COLOR[r.type]||C.blue;
+              return h('button',{key:r.name+idx,onClick:()=>setScreen(S.WORKOUT),className:'btn',style:{display:'flex',alignItems:'center',gap:12,padding:'12px 14px',background:r.done?'#22C55E12':C.navyLight,border:'1px solid '+(r.done?'#22C55E50':'#1C2535'),borderRadius:12,textAlign:'left',width:'100%'}},
+                h('div',{style:{width:28,height:28,borderRadius:'50%',flexShrink:0,background:r.done?C.success:C.navy,border:'1.5px solid '+(r.done?C.success:col),color:r.done?'#fff':col,fontWeight:800,fontSize:12,display:'flex',alignItems:'center',justifyContent:'center'}},r.done?'\u2713':(idx+1)),
+                h('div',{style:{flex:1,minWidth:0}},
+                  h('div',{style:{fontSize:14,fontWeight:700,color:r.done?C.silverDim:C.silverBright,textDecoration:r.done?'line-through':'none'}},r.name),
+                  r.type&&h('div',{style:{fontSize:10,fontWeight:800,letterSpacing:1.2,color:col,marginTop:2}},(TYPE_LABEL[r.type]||r.type).toUpperCase())
+                ),
+                r.dur&&h('div',{style:{fontSize:12,fontWeight:600,color:C.silverDim}},r.dur+(String(r.dur).match(/[a-z]/i)?'':' min'))
+              );
+            })
+          ),
+          rows.length>8&&h('button',{onClick:()=>setShowAllSession(v=>!v),className:'btn',style:{marginTop:10,width:'100%',padding:'13px',background:'transparent',border:'1.5px solid #2A3447',borderRadius:12,color:'#60A5FA',fontSize:13,fontWeight:700}},showAllSession?'Show less':'Show the other '+(rows.length-8)+' exercises'),
+          h('button',{onClick:()=>setScreen(S.WORKOUT),className:'btn',style:{marginTop:10,width:'100%',padding:'16px',background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:15,fontWeight:800}},doneN>0&&doneN<rows.length?'Continue workout':doneN===rows.length?'Workout complete':'Start today\'s workout')
+        );
+      })(),
+      h('button',{onClick:()=>setScreen(S.PROGRESS),className:'btn',style:{width:'100%',background:C.navyLight,border:'1px solid #2A3447',borderRadius:12,padding:'12px 16px',display:'flex',alignItems:'center',gap:12,marginBottom:20,textAlign:'left'}},
+        h('div',{style:{fontSize:20}},'\uD83D\uDCF8'),
+        h('div',{style:{flex:1,fontSize:13,fontWeight:700,color:C.silverBright}},'Progress photos'),
+        h('div',{style:{fontSize:16,color:C.silverDim}},'\u203A')
       ),
       h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}},
         h('div',{style:{fontSize:12,color:C.silverDim,fontWeight:700,letterSpacing:1.5}},'DAILY NON-NEGOTIABLES'),
@@ -1573,6 +1675,151 @@ function ExerciseScreen({setScreen,exercise,user,profile,setProfile}){
 
 const MINDSET_PROMPT=`You are Coach Skelly in Mindset mode for the HBHM (Healthy Body Healthy Mind) app. Right now you are not talking about workouts, reps, or nutrition targets - you are here to talk through discipline, motivation, and mindset with the client. Listen, ask real questions, help them think through what's actually going on in their head, and push them toward discipline and consistency without being preachy. You're supportive but still direct and honest, never soft or vague. Keep replies conversational and not too long. You are a coach helping with mindset, not a therapist - if something sounds like it goes beyond motivation and discipline into real emotional distress, gently encourage them to talk to a real person they trust or a professional, and keep the conversation grounded and supportive.`;
 
+function JournalScreen({setScreen,user,profile,coachPrompt}){
+  const today=getLocalDate();
+  const [entries,setEntries]=useState([]);
+  const [text,setText]=useState('');
+  const [reply,setReply]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [talking,setTalking]=useState(false);
+  const [msg,setMsg]=useState('');
+  const [open,setOpen]=useState(null);
+  const [review,setReview]=useState('');
+  const [reviewing,setReviewing]=useState(false);
+  const [loaded,setLoaded]=useState(false);
+
+  const load=async()=>{
+    const{data,error}=await sb.from('journal_entries').select('id,date,content,skelly_reply').eq('user_id',user.id).order('date',{ascending:false}).limit(200);
+    if(error){setMsg('Could not load your journal. Check your connection.');setLoaded(true);return;}
+    const list=data||[];
+    setEntries(list);
+    const t=list.find(e=>e.date===today);
+    if(t){setText(t.content||'');setReply(t.skelly_reply||'');}
+    setLoaded(true);
+  };
+  useEffect(()=>{if(user)load();},[user]);
+
+  const save=async(extra)=>{
+    const body={user_id:user.id,date:today,content:text,updated_at:new Date().toISOString()};
+    if(extra&&extra.skelly_reply!==undefined)body.skelly_reply=extra.skelly_reply;
+    const{error}=await sb.from('journal_entries').upsert(body,{onConflict:'user_id,date'});
+    return !error;
+  };
+
+  const doSave=async()=>{
+    if(!text.trim()){setMsg('Write something first.');return;}
+    setSaving(true);setMsg('');
+    const ok=await save();
+    setSaving(false);
+    if(ok){setMsg('Saved.');load();}else setMsg('Could not save. Try again.');
+  };
+
+  const callSkelly=async(message,extraPrompt)=>{
+    const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+      body:JSON.stringify({message,history:[],systemPrompt:(coachPrompt||'')+extraPrompt})
+    });
+    const data=await res.json();
+    return data.reply||'';
+  };
+
+  const talk=async()=>{
+    if(!text.trim()){setMsg('Write something first, then talk it through with Skelly.');return;}
+    setTalking(true);setMsg('');
+    try{
+      const r=await callSkelly(text,"\n\nJOURNAL MODE: The user is venting in their private journal. It may have nothing to do with training. Respond like a real friend and coach: acknowledge what they actually said in specific terms, no lecture, no list, 3-5 sentences, end with one real question. Do not push the workout unless they bring it up.");
+      if(!r){setMsg("Skelly couldn't answer just now. Your entry is still safe. Try again.");}
+      else{setReply(r);await save({skelly_reply:r});load();}
+    }catch(e){setMsg('Connection issue. Your entry is still saved. Try again in a moment.');}
+    setTalking(false);
+  };
+
+  const first=entries.length?entries[entries.length-1].date:null;
+  let span=0;
+  if(first){const p=first.split('-');const st=new Date(+p[0],+p[1]-1,+p[2]);const nw=new Date();nw.setHours(0,0,0,0);span=Math.round((nw-st)/86400000)+1;}
+  const canReview=span>=30&&entries.length>=5;
+
+  const doReview=async()=>{
+    setReviewing(true);setMsg('');
+    try{
+      const recent=entries.slice(0,40).reverse().map(e=>e.date+': '+String(e.content||'').slice(0,700)).join('\n\n');
+      const r=await callSkelly("Here are my journal entries from the past month. Give me my monthly review.\n\n"+recent,"\n\nMONTHLY REVIEW MODE: Read the journal entries and write the person a monthly review in plain paragraphs: how they have changed from the first entries to the latest, the high points, the rough patches, what keeps coming up, and one thing to carry into next month. Be specific and quote small details they wrote. No bullet lists. Honest and warm, not cheesy.");
+      if(r)setReview(r);else setMsg("Couldn't build the review just now. Try again.");
+    }catch(e){setMsg('Connection issue. Try again in a moment.');}
+    setReviewing(false);
+  };
+
+  const prettyDate=(d)=>{const p=d.split('-');return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});};
+  const words=text.trim()?text.trim().split(/\s+/).length:0;
+  const past=entries.filter(e=>e.date!==today);
+
+  return h('div',{style:{minHeight:'100vh',background:C.navy,paddingBottom:120}},
+    h('div',{style:{padding:'54px 24px 16px',display:'flex',justifyContent:'space-between',alignItems:'flex-end'}},
+      h('div',null,
+        h('div',{style:{fontSize:11,fontWeight:800,letterSpacing:2,color:'#60A5FA'}},'YOUR STORY'),
+        h('div',{style:{fontSize:30,fontWeight:900,color:C.silverBright,marginTop:4}},'Journal')
+      ),
+      h('div',{style:{fontSize:12,fontWeight:700,color:C.silver,background:C.navyMid,border:'1px solid #2A3447',borderRadius:20,padding:'6px 12px'}},'Day '+journeyDay(profile))
+    ),
+    h('div',{style:{padding:'0 24px'}},
+      h('div',{style:{background:C.navyMid,border:'1.5px solid '+C.blue,borderRadius:18,padding:18,marginBottom:16}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline'}},
+          h('div',{style:{fontSize:19,fontWeight:900,color:C.silverBright}},prettyDate(today)),
+          h('div',{style:{fontSize:12,fontWeight:700,color:'#60A5FA'}},'Day '+journeyDay(profile))
+        ),
+        h('div',{style:{marginTop:6,fontSize:13,color:C.silverDim,fontWeight:600,lineHeight:1.4}},"What's going through your head? Gym or not, it all counts."),
+        h('textarea',{value:text,onChange:e=>setText(e.target.value),placeholder:'Start typing. Nobody reads this but you.',style:{marginTop:14,width:'100%',minHeight:300,boxSizing:'border-box',padding:14,background:C.navy,border:'1.5px solid #2A3447',borderRadius:12,color:C.silverBright,fontSize:16,lineHeight:1.65,fontFamily:'inherit',resize:'vertical',outline:'none'}}),
+        h('div',{style:{marginTop:8,fontSize:12,fontWeight:600,color:C.silverDim,display:'flex',justifyContent:'space-between'}},
+          h('span',null,words+' words'),
+          msg&&h('span',{style:{color:msg==='Saved.'?C.success:C.warning}},msg)
+        ),
+        h('button',{onClick:doSave,disabled:saving,className:'btn',style:{marginTop:14,width:'100%',padding:15,background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:15,fontWeight:800,opacity:saving?0.6:1}},saving?'Saving...':'Save entry'),
+        h('button',{onClick:talk,disabled:talking,className:'btn',style:{marginTop:10,width:'100%',padding:14,background:'transparent',border:'1.5px solid #2A3447',borderRadius:12,color:'#60A5FA',fontSize:14,fontWeight:700,opacity:talking?0.6:1}},talking?'Skelly is reading...':'Talk it through with Skelly')
+      ),
+      reply&&h('div',{style:{display:'flex',gap:12,background:C.navyMid,border:'1px solid #2A3447',borderRadius:16,padding:16,marginBottom:16,alignItems:'flex-start'}},
+        h(Avatar,{size:44}),
+        h('div',null,
+          h('div',{style:{fontSize:12,fontWeight:800,color:'#60A5FA',letterSpacing:1}},'COACH SKELLY'),
+          h('div',{style:{marginTop:4,fontSize:14,lineHeight:1.55,color:C.silverBright,whiteSpace:'pre-wrap'}},reply)
+        )
+      ),
+      h('div',{style:{background:C.navyMid,border:'1px solid #2A3447',borderRadius:16,padding:16,marginBottom:20}},
+        h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline'}},
+          h('div',{style:{fontSize:16,fontWeight:800,color:C.silverBright}},'Monthly review'),
+          h('div',{style:{fontSize:12,fontWeight:700,color:C.silverDim}},canReview?'ready':'unlocks day 30')
+        ),
+        h('div',{style:{marginTop:8,fontSize:14,lineHeight:1.5,color:C.silver}},'At the end of the month, Skelly reads everything you wrote and shows you how you changed: your ups, your rough patches, and what kept coming back.'),
+        !canReview&&h('div',null,
+          h('div',{style:{marginTop:12,height:6,background:'#2A3447',borderRadius:3,overflow:'hidden'}},h('div',{style:{width:Math.min(100,span/30*100)+'%',height:'100%',background:C.blue}})),
+          h('div',{style:{marginTop:6,fontSize:12,fontWeight:600,color:C.silverDim}},entries.length+' '+(entries.length===1?'entry':'entries')+' · day '+Math.min(span,30)+' of 30')
+        ),
+        canReview&&!review&&h('button',{onClick:doReview,disabled:reviewing,className:'btn',style:{marginTop:12,width:'100%',padding:14,background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:14,fontWeight:800,opacity:reviewing?0.6:1}},reviewing?'Skelly is reading your month...':'Read my month'),
+        review&&h('div',{style:{marginTop:12,fontSize:14,lineHeight:1.65,color:C.silverBright,whiteSpace:'pre-wrap'}},review)
+      ),
+      h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:12}},
+        h('div',{style:{fontSize:16,fontWeight:800,color:C.silverBright}},'Look back'),
+        h('div',{style:{fontSize:12,fontWeight:700,color:C.silverDim}},entries.length+' '+(entries.length===1?'entry':'entries'))
+      ),
+      loaded&&past.length===0&&h('div',{style:{fontSize:13,color:C.silverDim,lineHeight:1.5,padding:'8px 0'}},'Your past days will show up here. Come back tomorrow and write day two.'),
+      h('div',{style:{display:'flex',flexDirection:'column',gap:10}},
+        past.map(e=>{
+          const isOpen=open===e.id;
+          return h('button',{key:e.id,onClick:()=>setOpen(isOpen?null:e.id),className:'btn',style:{textAlign:'left',background:C.navyMid,border:'1px solid #2A3447',borderRadius:16,padding:16,width:'100%'}},
+            h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline'}},
+              h('div',{style:{fontSize:15,fontWeight:800,color:C.silverBright}},prettyDate(e.date)),
+              h('div',{style:{fontSize:12,fontWeight:700,color:'#60A5FA'}},'Day '+dayNumberFor(profile,e.date))
+            ),
+            h('div',{style:isOpen?{marginTop:8,fontSize:14,lineHeight:1.6,color:C.silver,whiteSpace:'pre-wrap'}:{marginTop:8,fontSize:14,lineHeight:1.55,color:C.silver,display:'-webkit-box',WebkitLineClamp:3,WebkitBoxOrient:'vertical',overflow:'hidden'}},e.content),
+            isOpen&&e.skelly_reply&&h('div',{style:{marginTop:12,paddingTop:12,borderTop:'1px solid #2A3447',fontSize:13,lineHeight:1.55,color:C.silverBright,whiteSpace:'pre-wrap'}},h('div',{style:{fontSize:11,fontWeight:800,color:'#60A5FA',letterSpacing:1,marginBottom:4}},'SKELLY'),e.skelly_reply)
+          );
+        })
+      )
+    ),
+    h(BottomNav,{screen:S.JOURNAL,setScreen})
+  );
+}
+
 function CoachScreen({setScreen,user,profile,coachPrompt}){
   const TRAINING_WELCOME={role:'coach',text:"Welcome to Phase 1. Your joints, tendons, movement patterns - we fix these FIRST. Daily non-negotiables, food logging, weekly body photo. No exceptions. Ask me anything."};
   const MINDSET_WELCOME={role:'coach',text:"This is your space to talk mindset - discipline, motivation, where your head's at. What's going on with you today?"};
@@ -1585,10 +1832,20 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
   const table=mode==='training'?'coach_messages':'mindset_messages';
   const welcomeMsg=mode==='training'?TRAINING_WELCOME:MINDSET_WELCOME;
 
-  const buildClientContext=()=>{
+  const buildClientContext=async()=>{
     if(!profile)return'';
     const parts=[];
-    parts.push('Phase '+(profile.phase||1)+', Tier '+(profile.tier||1)+'.');
+    const today=getLocalDate();
+    const tier=profile.tier||1;
+    const items=profile.nonneg_items||NONNEG_TIERS[tier]||NONNEG_TIERS[1];
+    parts.push('Today is '+today+'.');
+    parts.push('Phase '+(profile.phase||1)+', Tier '+tier+'.');
+    if(profile.tier_started_at){
+      const sp=String(profile.tier_started_at).slice(0,10).split('-');
+      const st=new Date(+sp[0],+sp[1]-1,+sp[2]);const now=new Date();now.setHours(0,0,0,0);
+      const dayN=Math.round((now-st)/86400000)+1;
+      parts.push('This tier started '+String(profile.tier_started_at).slice(0,10)+'. They are on day '+Math.min(Math.max(dayN,1),30)+' of 30 ('+Math.max(0,30-dayN)+' days left).');
+    }
     if(profile.fitness_test){
       const t=profile.fitness_test;
       parts.push('Initial fitness test results: '+(t.pushups||0)+' push-ups, '+(t.pullups||0)+' pull-ups, '+(t.chinups||0)+' chin-ups, '+(t.squats||0)+' squats, '+(t.dips||0)+' dips, ran '+(t.run_distance||'?')+' miles before stopping. Fitness level: '+(t.level||'unknown')+'.');
@@ -1596,12 +1853,85 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
     if(profile.pain_areas&&profile.pain_areas.length>0){
       parts.push('Known pain/discomfort areas: '+profile.pain_areas.join(', ')+'. Take these seriously when giving advice - modify or avoid movements that would aggravate these.');
     }
-    if(profile.nonneg_items&&profile.nonneg_items.length>0){
-      parts.push('Current daily non-negotiable targets: '+profile.nonneg_items.map(it=>it.label+' '+it.target+(it.unit?' '+it.unit:'')).join(', ')+'.');
-    }
     if(profile.streak!=null)parts.push('Current streak: '+profile.streak+' days.');
+    if(profile.points!=null)parts.push('Points: '+profile.points+'.');
     if(profile.body_score)parts.push('Latest body score: '+profile.body_score+'/100.');
-    return parts.length?'\n\nCLIENT CONTEXT (use this to answer specifically, not generically): '+parts.join(' '):'';
+    if(profile.weight||profile.height)parts.push('Body stats: '+(profile.height?'height '+profile.height+' ':'')+(profile.weight?'weight '+profile.weight+' lbs':'')+'.');
+
+    // today's log (best-effort, falls back if new columns are missing)
+    let log=null;
+    try{
+      let r=await sb.from('daily_logs').select('nonneg_completed,nonneg_reps,workout_picks,workout_picks_completed,meals,discipline_completed,calories_burned,food_note').eq('user_id',user.id).eq('date',today).maybeSingle();
+      if(r.error)r=await sb.from('daily_logs').select('nonneg_completed,workout_picks,workout_picks_completed,meals,discipline_completed').eq('user_id',user.id).eq('date',today).maybeSingle();
+      log=r.data||null;
+    }catch(e){}
+    const nn=(log&&log.nonneg_completed)||{};
+    const nr=(log&&log.nonneg_reps)||{};
+    const doneCount=items.filter(it=>nn[it.id]).length;
+    parts.push('TODAY non-negotiables ('+doneCount+'/'+items.length+' fully done): '+items.map(it=>{
+      const u=it.unit||'reps';
+      if(nn[it.id])return it.label+' '+it.target+' '+u+' DONE';
+      if(nr[it.id]>0)return it.label+' '+nr[it.id]+'/'+it.target+' '+u+' partial';
+      return it.label+' '+it.target+' '+u+' not done';
+    }).join('; ')+'.');
+    const dIds=DISCIPLINE_ITEMS.map(d=>d.id);
+    const dc=(log&&log.discipline_completed)||{};
+    parts.push('Daily discipline check-in: '+dIds.filter(id=>dc[id]).length+'/'+dIds.length+' done.');
+
+    // tier recipe
+    try{
+      const tp=await fetchTierPlan(tier);
+      parts.push('Daily workout recipe for this tier: '+tp.stretch+' Stretch, '+tp.pilates+' Pilates, '+(tp.core||0)+' Core, '+(tp.bodycontrol||0)+' Body Control, '+tp.conditioning+' Conditioning.');
+    }catch(e){}
+
+    // this week's plan and today's picks
+    try{
+      const d=new Date();const day=d.getDay();const diff=day===0?-6:1-day;
+      const mon=new Date(d);mon.setDate(d.getDate()+diff);
+      const monStr=mon.getFullYear()+'-'+String(mon.getMonth()+1).padStart(2,'0')+'-'+String(mon.getDate()).padStart(2,'0');
+      const key=['mon','tue','wed','thu','fri','sat','sun'][(d.getDay()+6)%7];
+      if(profile.weekly_plan&&profile.weekly_plan_week_start===monStr){
+        const picks=(log&&log.workout_picks&&log.workout_picks.length?log.workout_picks:(profile.weekly_plan[key]?.picks))||[];
+        const wc=(log&&log.workout_picks_completed)||{};
+        parts.push("Today's planned workout ("+picks.filter(n=>wc[n]).length+'/'+picks.length+' done): '+picks.map(n=>n+(wc[n]?' (done)':'')).join(', ')+'.');
+      }else{
+        parts.push('They have NOT built a workout plan for this week yet. Tell them to open the Workout tab and build their week.');
+      }
+    }catch(e){}
+
+    // grade + makeup work
+    try{
+      const r=await loadTierGrade(user,profile,items);
+      const g=r.grade;
+      if(g&&g.pct!==null){
+        parts.push('Current tier grade: '+g.pct+'% ('+g.letter+') over '+g.gradedDays+' finished days. Pass line is '+PASS_PCT+'%. Breakdown: '+g.cats.map(c=>c.label+' '+(c.avg===null?'not counted':Math.round(c.avg*100)+'%')).join(', ')+'.');
+      }else{
+        parts.push('Tier grade: no finished days yet this tier.');
+      }
+      const owedRows=g&&g.makeup?g.makeup.perItem.filter(x=>x.owed>0):[];
+      parts.push(owedRows.length?'MAKEUP WORK owed: '+owedRows.map(x=>x.label+' '+x.owed+' '+x.unit).join(', ')+'.':'Makeup work owed: nothing.');
+    }catch(e){}
+
+    // nutrition
+    try{
+      const ph=profile.phase||1;
+      const meals=(log&&log.meals)||[];
+      const eaten=meals.reduce((a,m)=>a+(m.cal||0),0);
+      const protein=meals.reduce((a,m)=>a+(m.protein||0),0);
+      const burned=log&&log.calories_burned!=null?Number(log.calories_burned):0;
+      let line="Nutrition today: ate "+eaten+' kcal and '+protein+'g protein across '+meals.length+' logged meal'+(meals.length===1?'':'s')+(meals.length?' ('+meals.map(m=>m.name).join(', ')+')':'')+'.';
+      if(burned>0){
+        const st=energyStatus(ph,burned,eaten);
+        line+=' They logged burning '+burned+' kcal. '+(st?st.verb+' '+st.target+' kcal for their phase. '+st.msg:'');
+      }else{
+        line+=' They have not entered calories burned today.';
+      }
+      if(log&&log.food_note)line+=' Food note: '+log.food_note+'.';
+      parts.push(line);
+      if(profile.calorie_target)parts.push('Older calorie and macro targets set earlier: '+profile.calorie_target+' kcal, '+(profile.protein_target||'?')+'g protein, '+(profile.carbs_target||'?')+'g carbs, '+(profile.fat_target||'?')+'g fat. The phase rule (above, in your instructions) takes priority.');
+    }catch(e){}
+
+    return '\n\nCLIENT CONTEXT (live from the app right now. Use it to answer specifically, not generically): '+parts.join(' ');
   };
 
   useEffect(()=>{if(bottomRef.current)bottomRef.current.scrollIntoView({behavior:'smooth'});},[msgs]);
@@ -1628,20 +1958,37 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
     setMsgs(m=>[...m,{role:'user',text:msg}]);setLoading(true);
     saveMessage('user',msg);
     try{
-      const history=msgs.map(m=>({role:m.role==='coach'?'assistant':'user',content:m.text}));
-      const activePrompt=mode==='mindset'?MINDSET_PROMPT:((coachPrompt||'')+buildClientContext());
+      let history=msgs.map(m=>({role:m.role==='coach'?'assistant':'user',content:m.text}));
+      // the API needs history to start with the user and alternate roles
+      while(history.length&&history[0].role!=='user')history.shift();
+      history=history.reduce((acc,m)=>{
+        if(acc.length&&acc[acc.length-1].role===m.role)acc[acc.length-1]={role:m.role,content:acc[acc.length-1].content+'\n'+m.content};
+        else acc.push({...m});
+        return acc;
+      },[]);
+      history=history.slice(-24);
+      while(history.length&&history[0].role!=='user')history.shift();
+      let sendMsg=msg;
+      if(history.length&&history[history.length-1].role==='user'){
+        sendMsg=history[history.length-1].content+'\n'+msg;
+        history=history.slice(0,-1);
+      }
+      const ctx=await buildClientContext();
+      const activePrompt=mode==='mindset'?(MINDSET_PROMPT+ctx):((coachPrompt||'')+ctx);
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
-        body:JSON.stringify({message:msg,history,systemPrompt:activePrompt})
+        body:JSON.stringify({message:sendMsg,history,systemPrompt:activePrompt})
       });
       const data=await res.json();
-      const reply=data.reply||'Stay focused. No excuses.';
-      setMsgs(m=>[...m,{role:'coach',text:reply}]);
-      saveMessage('coach',reply);
+      if(!data.reply){
+        setMsgs(m=>[...m,{role:'coach',text:"I couldn't think of an answer just now. Send that again."}]);
+      }else{
+        setMsgs(m=>[...m,{role:'coach',text:data.reply}]);
+        saveMessage('coach',data.reply);
+      }
     }catch(e){
-      const reply='Connection issue. Keep grinding - no excuses on the workout.';
-      setMsgs(m=>[...m,{role:'coach',text:reply}]);
+      setMsgs(m=>[...m,{role:'coach',text:"Connection issue on my end. Try that again in a moment."}]);
     }
     setLoading(false);
   };
@@ -2873,7 +3220,50 @@ function TrainerDashboard({setScreen,user,profile,workouts,loadWorkouts,loadNonn
   );
 }
 
+const INTRO_QUOTES=[
+  "You don't have to be extreme. You have to be consistent.",
+  "Nobody is coming to do it for you. That's the good news. It's all yours.",
+  "Your body keeps the receipts. Make today's worth showing.",
+  "Discipline is just choosing what you want most over what you want right now.",
+  "The workout you skip is the one you needed.",
+  "You are one decision away from a different day.",
+  "Small reps, every day. That's how a whole new body gets built.",
+  "Tired is temporary. Quitting is a habit. Pick the right one.",
+  "Show up on the days you don't feel like it. That's where it changes.",
+  "Strong body, strong mind. Healthy body, healthy mind.",
+  "Be the person your future self thanks.",
+  "Don't wish it were easier. Get stronger."
+];
+const SKELLY_FACE_SVG='<svg width="190" height="190" viewBox="0 0 44 44" role="img" aria-label="Coach Skelly"><circle cx="22" cy="22" r="22" fill="#1C2535"/><path d="M9 21a13 13 0 0 1 26 0" fill="none" stroke="#0A0B0F" stroke-width="3.5" stroke-linecap="round"/><circle cx="22" cy="23" r="11" fill="#EADFC4"/><rect x="15" y="29" width="14" height="8" rx="3" fill="#EADFC4"/><circle cx="17.5" cy="21" r="4.4" fill="#1A1A22"/><circle cx="26.5" cy="21" r="4.4" fill="#1A1A22"/><circle cx="17.5" cy="21" r="3.3" fill="#fff"/><circle cx="26.5" cy="21" r="3.3" fill="#fff"/><circle cx="18" cy="21" r="1.4" fill="#101018"/><circle cx="27" cy="21" r="1.4" fill="#101018"/><path d="M20.5 26.5h3l-1.5 3z" fill="#1A1A22"/><rect x="16" y="32" width="12" height="3" rx="1" fill="#fff"/><path d="M19.3 32v3M22 32v3M24.7 32v3" stroke="#1A1A22" stroke-width=".35"/><circle cx="9" cy="24" r="4" fill="#0A0B0F"/><circle cx="35" cy="24" r="4" fill="#0A0B0F"/></svg>';
+
+function IntroScreen({profile,onDone}){
+  const [leaving,setLeaving]=useState(false);
+  const [photoOk,setPhotoOk]=useState(true);
+  const doneRef=useRef(false);
+  const finish=()=>{
+    if(doneRef.current)return;
+    doneRef.current=true;setLeaving(true);
+    setTimeout(onDone,350);
+  };
+  useEffect(()=>{const t=setTimeout(finish,6000);return()=>clearTimeout(t);},[]);
+  const first=(profile?.full_name||'').split(' ')[0];
+  const d=new Date();
+  const doy=Math.floor((d-new Date(d.getFullYear(),0,0))/86400000);
+  const quote=INTRO_QUOTES[doy%INTRO_QUOTES.length];
+  return h('div',{onClick:finish,style:{position:'fixed',inset:0,zIndex:500,background:'radial-gradient(circle at 50% 30%,#1C2535 0%,#0D1117 70%)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',padding:'40px 32px',textAlign:'center',cursor:'pointer',opacity:leaving?0:1,transition:'opacity .35s'}},
+    photoOk?h('img',{src:'/skelly.png',alt:'Coach Skelly',onError:()=>setPhotoOk(false),style:{width:210,height:210,borderRadius:'50%',objectFit:'cover',objectPosition:'center 20%',border:'3px solid #3B82F6',boxShadow:'0 0 40px #3B82F655',animation:'fadeUp .7s ease both',marginBottom:22}}):h('div',{style:{animation:'fadeUp .7s ease both',marginBottom:22},dangerouslySetInnerHTML:{__html:SKELLY_FACE_SVG}}),
+    h('div',{style:{fontSize:12,fontWeight:800,letterSpacing:4,color:'#60A5FA',animation:'fadeUp .7s ease .25s both'}},'WELCOME TO'),
+    h('div',{style:{fontSize:44,fontWeight:900,letterSpacing:3,color:C.white,marginTop:4,animation:'fadeUp .7s ease .4s both'}},'HBHM'),
+    h('div',{style:{fontSize:12,fontWeight:700,letterSpacing:2,color:C.silverDim,marginTop:2,animation:'fadeUp .7s ease .5s both'}},'HEALTHY BODY HEALTHY MIND'),
+    h('div',{style:{width:48,height:3,borderRadius:2,background:C.blue,margin:'26px 0',animation:'fadeIn 1s ease .8s both'}}),
+    h('div',{style:{fontSize:20,lineHeight:1.45,fontWeight:700,color:C.silverBright,maxWidth:320,animation:'fadeUp .8s ease 1s both'}},'“'+quote+'”'),
+    h('div',{style:{marginTop:14,fontSize:13,fontWeight:700,color:C.silver,animation:'fadeIn 1s ease 1.4s both'}},'— Coach Skelly'),
+    h('div',{style:{marginTop:44,fontSize:13,fontWeight:700,color:C.silverDim,animation:'fadeIn 1s ease 1.8s both'}},(first?first+', tap':'Tap')+' to start your day')
+  );
+}
+
 function App(){
+  const [intro,setIntro]=useState(true);
   const [screen,setScreen]=useState(S.LOADING);
   const [user,setUser]=useState(null);
   const [profile,setProfile]=useState(null);
@@ -2967,6 +3357,7 @@ function App(){
   },[]);
 
   const render=()=>{
+    if(intro&&screen===S.DASH)return h(IntroScreen,{profile,onDone:()=>setIntro(false)});
     switch(screen){
       case S.LOADING:return h('div',{style:{minHeight:'100vh',background:C.navy,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:20}},
         h(Logo,{size:80,animate:true}),
@@ -2977,12 +3368,13 @@ function App(){
       case S.ONBOARDING:return h(OnboardingFlow,{setScreen,user,setProfile});
       case S.PAYMENT:return h(PaymentScreen,{setScreen,user,profile,setProfile});
       case S.ASSESSMENT:return h(AssessmentScreen,{setScreen,user,profile,setProfile});
-      case S.DASH:return h(DashScreen,{setScreen,user,profile,setProfile,nonnegTiers,tierNotice,setTierNotice});
+      case S.DASH:return h(DashScreen,{setScreen,user,profile,setProfile,nonnegTiers,tierNotice,setTierNotice,workouts});
       case S.WORKOUT:return h(WorkoutScreen,{setScreen,setEx,profile,user,setProfile,workouts,coachPrompt});
       case S.EXERCISE:return h(ExerciseScreen,{setScreen,exercise:ex,user,profile,setProfile});
       case S.COACH:return h(CoachScreen,{setScreen,user,profile,coachPrompt});
       case S.NUTRITION:return h(NutritionScreen,{setScreen,user,profile,setProfile,coachPrompt});
       case S.PROGRESS:return h(ProgressScreen,{setScreen,user,profile,setProfile});
+      case S.JOURNAL:return h(JournalScreen,{setScreen,user,profile,coachPrompt});
       case S.LEADERBOARD:return h(LeaderboardScreen,{setScreen,profile});
       case S.GRADES:return h(GradesScreen,{setScreen,user,profile});
       case S.MAKEUP:return h(MakeupScreen,{setScreen,user,profile});
