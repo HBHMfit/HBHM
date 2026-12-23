@@ -78,12 +78,12 @@ function gradeColor(score){
 // Source of truth is now the `tier_plans` table in Supabase, editable from the Trainer Dashboard.
 function getTierPlanFallback(tier){
   if(tier>=3)return{
-    stretch:3,pilates:5,core:0,conditioning:8,total:16,
-    tone:"This is Tier 3 - the Mastery Gate before Phase 2. Heavier conditioning volume and skill-based Pilates work, getting the body ready for Phase 2's real conditioning load."
+    stretch:4,pilates:1,core:4,bodycontrol:5,conditioning:7,total:21,
+    tone:"This is Tier 3 - the Mastery Gate before Phase 2. Hard, advanced stretching is a must. Body Control and Core are real skill work. Conditioning is the heaviest volume with a focus on endurance and stamina."
   };
   if(tier===2)return{
-    stretch:3,pilates:5,core:0,conditioning:5,total:13,
-    tone:"This is Tier 2 - Bridge to Intensity. Core and Pilates-centric focus with more conditioning and sweat than Tier 1."
+    stretch:3,pilates:2,core:3,bodycontrol:4,conditioning:5,total:17,
+    tone:"This is Tier 2 - Bridge to Intensity. Body Control and Core are the priority, with real stamina and endurance work in conditioning."
   };
   return{
     stretch:4,pilates:3,core:2,bodycontrol:2,conditioning:3,total:14,
@@ -336,14 +336,14 @@ function OnboardingFlow({setScreen,user,setProfile}){
 
   const finish=async()=>{
     await sb.from('profiles').update({
-      phase:1,tier:1,tier_started_at:getLocalDate(),
+      phase:1,tier:1,tier_started_at:getLocalDate(),tier_ends_at:computeTierEnd(getLocalDate()),
       equipment:data.equipment,
       goal:data.goals.join(', '),
       age:parseInt(data.age)||null,
       height:data.height,
       weight:data.weight
     }).eq('id',user.id);
-    setProfile(p=>({...p,phase:1,tier:1,tier_started_at:getLocalDate()}));
+    setProfile(p=>({...p,phase:1,tier:1,tier_started_at:getLocalDate(),tier_ends_at:computeTierEnd(getLocalDate())}));
     setScreen(S.PAYMENT);
   };
 
@@ -665,6 +665,27 @@ function dateStr(d){
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
 
+function computeTierEnd(startStr){
+  // A tier lasts at least 30 days and always ends on the 1st of a month.
+  // Starting late in the month gives extra days: start Dec 24 -> ends Feb 1.
+  const p=String(startStr).slice(0,10).split('-');
+  const t=new Date(+p[0],+p[1]-1,+p[2]);
+  t.setDate(t.getDate()+30);
+  const end=t.getDate()===1?t:new Date(t.getFullYear(),t.getMonth()+1,1);
+  return dateStr(end);
+}
+function tierLengthDays(profile){
+  try{
+    if(profile&&profile.tier_started_at&&profile.tier_ends_at){
+      const a=String(profile.tier_started_at).slice(0,10).split('-');
+      const b=String(profile.tier_ends_at).slice(0,10).split('-');
+      const n=Math.round((new Date(+b[0],+b[1]-1,+b[2])-new Date(+a[0],+a[1]-1,+a[2]))/86400000);
+      if(n>=30&&n<=62)return n;
+    }
+  }catch(e){}
+  return 30;
+}
+
 function getTierDays(profile){
   const today=new Date();today.setHours(0,0,0,0);
   let start;
@@ -677,7 +698,8 @@ function getTierDays(profile){
     start=new Date(today);start.setDate(start.getDate()-30);
   }
   const days=[];
-  for(let i=0;i<30;i++){
+  const tierLen=tierLengthDays(profile);
+  for(let i=0;i<tierLen;i++){
     const d=new Date(start);d.setDate(start.getDate()+i);
     days.push({date:dateStr(d),past:d<today,isToday:d.getTime()===today.getTime()});
   }
@@ -876,7 +898,7 @@ function GradesScreen({setScreen,user,profile}){
           h('div',{style:{fontSize:64,fontWeight:900,color:C.white,lineHeight:1}},g.pct+'%'),
           h('div',{style:{fontSize:32,fontWeight:900,color:gradeColor(g.pct)}},g.letter)
         ),
-        h('div',{style:{fontSize:12,color:C.silverDim,marginTop:8}},'Based on '+g.gradedDays+' completed day'+(g.gradedDays===1?'':'s')+' of 30'),
+        h('div',{style:{fontSize:12,color:C.silverDim,marginTop:8}},'Based on '+g.gradedDays+' completed day'+(g.gradedDays===1?'':'s')+' of '+tierLengthDays(profile)),
         tier<3&&h('div',{style:{fontSize:12,fontWeight:700,marginTop:8,color:g.pct>=PASS_PCT?C.success:C.warning}},g.pct>=PASS_PCT?'On track: '+PASS_PCT+'% needed to advance':(PASS_PCT-g.pct)+' points below the '+PASS_PCT+'% needed to advance')
       ),
       h('div',{style:{background:C.navyLight,borderRadius:16,padding:16,border:'1px solid #2A3447',marginBottom:16}},
@@ -896,7 +918,7 @@ function GradesScreen({setScreen,user,profile}){
         })
       ),
       h('div',{style:{background:C.navyLight,borderRadius:16,padding:16,border:'1px solid #2A3447',marginBottom:16}},
-        h('div',{style:{fontSize:11,color:C.blue,fontWeight:700,letterSpacing:1.5,marginBottom:12}},'YOUR 30 DAYS'),
+        h('div',{style:{fontSize:11,color:C.blue,fontWeight:700,letterSpacing:1.5,marginBottom:12}},'YOUR '+tierLengthDays(profile)+' DAYS'),
         h('div',{style:{display:'grid',gridTemplateColumns:'repeat(10,1fr)',gap:5}},
           days.map((d,i)=>{
             const s=info.grade.dayStatus[d.date];
@@ -936,15 +958,19 @@ function GradesScreen({setScreen,user,profile}){
 
 function journeyDay(profile){
   try{
-    if(!profile||!profile.created_at)return 1;
-    const st=new Date(profile.created_at);st.setHours(0,0,0,0);
+    if(!profile||(!profile.journey_started_at&&!profile.created_at))return 1;
+    let st;
+    if(profile.journey_started_at){const q=String(profile.journey_started_at).slice(0,10).split('-');st=new Date(+q[0],+q[1]-1,+q[2]);}
+    else{st=new Date(profile.created_at);st.setHours(0,0,0,0);}
     const now=new Date();now.setHours(0,0,0,0);
     return Math.max(1,Math.round((now-st)/86400000)+1);
   }catch(e){return 1;}
 }
 function dayNumberFor(profile,dateStr){
   try{
-    const st=new Date(profile.created_at);st.setHours(0,0,0,0);
+    let st;
+    if(profile.journey_started_at){const q=String(profile.journey_started_at).slice(0,10).split('-');st=new Date(+q[0],+q[1]-1,+q[2]);}
+    else{st=new Date(profile.created_at);st.setHours(0,0,0,0);}
     const p=String(dateStr).slice(0,10).split('-');
     const d=new Date(+p[0],+p[1]-1,+p[2]);
     return Math.max(1,Math.round((d-st)/86400000)+1);
@@ -1195,16 +1221,16 @@ function DashScreen({setScreen,user,profile,setProfile,nonnegTiers,tierNotice,se
         if(profile?.tier_started_at){
           const sp=String(profile.tier_started_at).slice(0,10).split('-');
           const st=new Date(+sp[0],+sp[1]-1,+sp[2]);const nw=new Date();nw.setHours(0,0,0,0);
-          tierDay=Math.min(30,Math.max(1,Math.round((nw-st)/86400000)+1));
+          tierDay=Math.min(tierLengthDays(profile),Math.max(1,Math.round((nw-st)/86400000)+1));
         }
         return h('div',{style:{background:'#141B26',border:'1px solid #2A3447',borderRadius:20,padding:'22px 20px',marginBottom:16}},
           h('div',{style:{fontSize:11,fontWeight:800,letterSpacing:2,color:'#60A5FA'}},'PHASE '+(profile?.phase||1)+' \u00B7 TIER '+tier),
           h('div',{style:{display:'flex',alignItems:'baseline',gap:10,marginTop:10}},
             h('div',{style:{fontSize:60,fontWeight:900,lineHeight:1,color:C.white}},'Day '+jd),
-            tierDay&&h('div',{style:{fontSize:13,fontWeight:600,color:C.silverDim}},'tier day '+tierDay+' of 30')
+            tierDay&&h('div',{style:{fontSize:13,fontWeight:600,color:C.silverDim}},'tier day '+tierDay+' of '+tierLengthDays(profile))
           ),
           h('div',{style:{marginTop:10,fontSize:19,lineHeight:1.3,fontWeight:800,color:C.silverBright}},jd===1?'Day one of becoming the best version of yourself.':'Another day of becoming the best version of yourself.'),
-          tierDay&&h('div',{style:{marginTop:14,height:6,background:'#2A3447',borderRadius:3,overflow:'hidden'}},h('div',{style:{width:(tierDay/30*100)+'%',height:'100%',background:C.blue}})),
+          tierDay&&h('div',{style:{marginTop:14,height:6,background:'#2A3447',borderRadius:3,overflow:'hidden'}},h('div',{style:{width:(tierDay/tierLengthDays(profile)*100)+'%',height:'100%',background:C.blue}})),
           h('button',{onClick:()=>setScreen(S.JOURNAL),className:'btn',style:{marginTop:14,background:'none',padding:0,color:'#60A5FA',fontSize:13,fontWeight:700}},'Write today\'s journal entry \u203A')
         );
       })(),
@@ -1844,7 +1870,7 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
       const sp=String(profile.tier_started_at).slice(0,10).split('-');
       const st=new Date(+sp[0],+sp[1]-1,+sp[2]);const now=new Date();now.setHours(0,0,0,0);
       const dayN=Math.round((now-st)/86400000)+1;
-      parts.push('This tier started '+String(profile.tier_started_at).slice(0,10)+'. They are on day '+Math.min(Math.max(dayN,1),30)+' of 30 ('+Math.max(0,30-dayN)+' days left).');
+      parts.push('This tier started '+String(profile.tier_started_at).slice(0,10)+'. They are on day '+Math.min(Math.max(dayN,1),tierLengthDays(profile))+' of '+tierLengthDays(profile)+' ('+Math.max(0,tierLengthDays(profile)-dayN)+' days left; the tier ends on '+(profile.tier_ends_at?String(profile.tier_ends_at).slice(0,10):'day 30')+').');
     }
     if(profile.fitness_test){
       const t=profile.fitness_test;
@@ -3137,7 +3163,7 @@ function ClientsAdminTab({workouts}){
 
   const changeTier=async(clientId,newTier)=>{
     setSavingId(clientId);
-    await sb.from('profiles').update({tier:newTier,tier_started_at:getLocalDate()}).eq('id',clientId);
+    await sb.from('profiles').update({tier:newTier,tier_started_at:getLocalDate(),tier_ends_at:computeTierEnd(getLocalDate())}).eq('id',clientId);
     setClients(cs=>cs.map(c=>c.id===clientId?{...c,tier:newTier}:c));
     setSavingId(null);
   };
@@ -3297,7 +3323,7 @@ function App(){
     const startLocal=new Date(+p[0],+p[1]-1,+p[2]);
     const todayLocal=new Date();todayLocal.setHours(0,0,0,0);
     const daysElapsed=Math.round((todayLocal-startLocal)/(1000*60*60*24));
-    if(daysElapsed<30)return prof;
+    if(daysElapsed<tierLengthDays(prof))return prof;
     const items=prof.nonneg_items||NONNEG_TIERS[prof.tier]||NONNEG_TIERS[1];
     let result;
     try{result=await loadTierGrade({id:prof.id},prof,items);}catch(e){return prof;}
@@ -3307,8 +3333,8 @@ function App(){
     const newTier=passed?prof.tier+1:prof.tier;
     const today=getLocalDate();
     await saveTierSnapshot(prof,result.days,grade,passed?'advanced':'repeated');
-    await sb.from('profiles').update({tier:newTier,tier_started_at:today}).eq('id',prof.id);
-    const updated={...prof,tier:newTier,tier_started_at:today};
+    await sb.from('profiles').update({tier:newTier,tier_started_at:today,tier_ends_at:computeTierEnd(today)}).eq('id',prof.id);
+    const updated={...prof,tier:newTier,tier_started_at:today,tier_ends_at:computeTierEnd(today)};
     setProfile(updated);
     setTierNotice({tier:prof.tier,pct:grade.pct,letter:grade.letter,passed,newTier});
     return updated;
