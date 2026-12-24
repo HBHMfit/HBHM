@@ -32,6 +32,11 @@ const sb = createClient(
 );
 const SB_URL = 'https://dxpurntcbiplzjhpdisp.supabase.co';
 const SB_ANON = 'sb_publishable_yuJxW-ukJ4evDAiRhDBrGQ_pJtG9X0W';
+async function fnHeaders(){
+  let tok=SB_ANON;
+  try{const{data}=await sb.auth.getSession();if(data&&data.session&&data.session.access_token)tok=data.session.access_token;}catch(e){}
+  return{'Content-Type':'application/json','Authorization':'Bearer '+tok,'apikey':SB_ANON};
+}
 
 const C={
   navy:'#0D1117',navyMid:'#141B26',navyLight:'#1C2535',
@@ -211,7 +216,70 @@ function BottomNav({screen,setScreen}){
   );
 }
 
+const SUPPORT_EMAIL='';      // TODO: put your support email here. It is shown in the legal pages and used for cancel and deletion requests.
+const STRIPE_PORTAL_URL='';  // TODO: put your Stripe customer portal link here so customers can cancel on their own.
+
+const LEGAL_DOCS={
+  terms:{title:'Terms of Service',updated:'December 2026',sections:[
+    ['Agreement','By creating an account you agree to these Terms, the Privacy Policy and the Health Disclaimer. If you do not agree, do not use HBHM.'],
+    ['Who can use HBHM','You must be at least 18 years old to create an account and use HBHM.'],
+    ['What HBHM is','HBHM (Healthy Body Healthy Mind) is a fitness and wellness app. It includes workouts, daily tracking, food logging, a journal, a leaderboard and an AI coach named Coach Skelly. Features can change over time.'],
+    ['Subscription and billing','HBHM costs $5 per week and is billed through Stripe. Your subscription renews every week until you cancel. You can cancel at any time and your access continues until the end of the period you already paid for. We do not refund time you have already paid for, except where the law requires it.'],
+    ['Your account','Keep your password private. You are responsible for what happens on your account. Give accurate information, including your fitness test numbers and pain areas, because your program depends on them.'],
+    ['Coach Skelly is AI','Coach Skelly is an artificial intelligence, not a person, doctor, physical therapist or dietitian. He can make mistakes. Use your own judgment, and never rely on him in an emergency.'],
+    ['Acceptable use','Do not share your account, use bots or automated tools, try to get around usage limits (Coach Skelly messages and photo analysis have daily limits), copy or reverse engineer the app, or upload photos of other people or anything unlawful.'],
+    ['Your content','You own what you write and upload, including your journal, logs and photos. You give HBHM permission to store and process it to run the service for you. Your journal is private to you.'],
+    ['Leaderboard and prizes','If you take part in Ranks, other members can see your first name and last initial, your points, your body score and your profile photo if you added one. Prizes such as the compression shirt are subject to rules we can change. We can remove people who cheat from the rankings.'],
+    ['Ending your account','We can suspend or close accounts that break these Terms. You can stop using HBHM at any time by canceling your subscription.'],
+    ['Limits of liability','HBHM is provided as is, without promises that it will always be available or error free. To the fullest extent the law allows, HBHM and its owners are not liable for indirect or consequential damages, and our total liability is limited to the amount you paid us in the 3 months before the claim. Nothing in these Terms limits liability that cannot be limited by law. Please also read the Health Disclaimer.'],
+    ['Changes and law','We may update these Terms. If we make important changes we will tell you in the app. These Terms are governed by the laws of the State of Arizona.']
+  ]},
+  privacy:{title:'Privacy Policy',updated:'December 2026',sections:[
+    ['What we collect','Your name and email; your fitness test results, pain areas, height, weight and age if you enter them; your workout, food and daily check-in logs; photos you submit (food photos and body photos) and the scores from them; your journal entries; your messages with Coach Skelly; and your points and streak.'],
+    ['How we use it','To run the app and personalize your program, to show your progress, to run the leaderboard, to give support, and to improve HBHM.'],
+    ['AI processing','When you chat with Coach Skelly, tap Talk it through in the Journal, or submit a photo, the text or photo is sent to an AI provider (Anthropic) so it can write the response.'],
+    ['Payments','Payments are handled by Stripe. We do not see or store your full card number.'],
+    ['Where your data lives','Your data is stored with our service providers, including Supabase (database and sign-in) and Vercel (hosting).'],
+    ['Who can see it','Only you can see your journal, logs and photos. The leaderboard shows other members your first name and last initial, points, body score and profile photo. The HBHM coaching team can view your profile, plan and progress in order to coach and support you. We do not sell your personal information.'],
+    ['Your choices','You can edit your profile in the app. To ask us to delete your account and data, contact us at the address below.'],
+    ['Security','We use reasonable safeguards, but no system is perfectly secure.'],
+    ['Children','HBHM is for adults 18 and over and is not meant for children.'],
+    ['Changes','We may update this policy and will tell you about important changes in the app.']
+  ]},
+  health:{title:'Health Disclaimer',updated:'December 2026',sections:[
+    ['Not medical advice','HBHM and Coach Skelly give general fitness and wellness information. It is not medical advice, and it does not replace a doctor, physical therapist or dietitian.'],
+    ['Talk to your doctor first','Check with a doctor before you start, especially if you have a medical condition, an injury, heart or blood pressure concerns, are pregnant or nursing, or have not exercised in a long time.'],
+    ['Exercise carries risk','The workouts can be hard. Exercise can cause injury, illness or in rare cases death. Stop right away if you feel sharp pain, dizziness, chest pain, trouble breathing or unusual weakness, and get medical help. Warm up, use a safe setup, and scale movements down to what you can do with good form. By using HBHM you accept these risks, and to the fullest extent the law allows you agree that HBHM and its owners are not responsible for injuries from your training.'],
+    ['Nutrition guidance','Calorie guidance in the app is general and can be aggressive, especially in Phase 1. It is not for people who are pregnant or nursing, have a history of an eating disorder, have diabetes or another medical condition that affects eating, or are under a doctor\'s care for their diet, unless their doctor approves. Do not go hungry or ignore your body. If you feel unwell, eat and talk to a professional.'],
+    ['AI and photo scores','Coach Skelly is AI and can be wrong. Body scores and food estimates are rough, for motivation only, and are not a medical assessment.'],
+    ['Emergencies','If you think you are having a medical emergency, call 911 or your local emergency number. Do not use this app.']
+  ]}
+};
+
+function LegalLinks({center=true}){
+  const [open,setOpen]=useState(null);
+  const doc=open?LEGAL_DOCS[open]:null;
+  const link=(id,label)=>h('button',{key:id,onClick:()=>setOpen(id),className:'btn',style:{background:'none',padding:'4px 6px',color:C.blue,fontSize:12,fontWeight:700,textDecoration:'underline'}},label);
+  return h('div',null,
+    h('div',{style:{display:'flex',flexWrap:'wrap',justifyContent:center?'center':'flex-start',gap:4}},
+      link('terms','Terms'),link('privacy','Privacy'),link('health','Health Disclaimer')
+    ),
+    doc&&h('div',{style:{position:'fixed',inset:0,zIndex:600,background:C.navy,overflowY:'auto',padding:'54px 24px 60px'}},
+      h('button',{onClick:()=>setOpen(null),className:'btn',style:{background:'none',color:C.blue,fontSize:14,fontWeight:700,padding:0,marginBottom:16}},'\u2039 Close'),
+      h('div',{style:{fontSize:26,fontWeight:900,color:C.silverBright}},doc.title),
+      h('div',{style:{fontSize:12,color:C.silverDim,marginTop:4,marginBottom:20}},'Last updated '+doc.updated),
+      doc.sections.map(sec=>h('div',{key:sec[0],style:{marginBottom:18}},
+        h('div',{style:{fontSize:14,fontWeight:800,color:C.silverBright,marginBottom:4}},sec[0]),
+        h('div',{style:{fontSize:14,lineHeight:1.65,color:C.silver}},sec[1])
+      )),
+      h('div',{style:{marginTop:8,fontSize:14,lineHeight:1.65,color:C.silver}},SUPPORT_EMAIL?('Questions or requests: '+SUPPORT_EMAIL):'Questions or requests: contact HBHM support through the app.'),
+      h('button',{onClick:()=>setOpen(null),className:'btn',style:{width:'100%',marginTop:24,padding:'14px 0',background:C.navyLight,border:'1px solid #2A3447',borderRadius:12,color:C.silverBright,fontSize:14,fontWeight:700}},'Close')
+    )
+  );
+}
+
 function AuthScreen({setScreen,setUser,setProfile}){
+  const [agreed,setAgreed]=useState(false);
   const [mode,setMode]=useState('signup');
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
@@ -224,10 +292,11 @@ function AuthScreen({setScreen,setUser,setProfile}){
     setError('');setLoading(true);
     try{
       if(mode==='signup'){
+        if(!agreed){setError('Please confirm you are 18 or older and agree to the Terms, Privacy Policy and Health Disclaimer.');setLoading(false);return;}
         const{data,error:err}=await sb.auth.signUp({email,password,options:{data:{full_name:name}}});
         if(err)throw err;
         if(data.user){
-          await sb.from('profiles').upsert({id:data.user.id,full_name:name,email,phase:1,tier:1,streak:0,points:0,created_at:new Date().toISOString()});
+          await sb.from('profiles').upsert({id:data.user.id,full_name:name,email,phase:1,tier:1,streak:0,points:0,created_at:new Date().toISOString(),accepted_terms_at:new Date().toISOString()});
           setUser(data.user);
           setScreen(S.WELCOME);
         }
@@ -266,6 +335,11 @@ function AuthScreen({setScreen,setUser,setProfile}){
         h('input',{style:inp,placeholder:'Min. 6 characters',value:password,onChange:e=>setPassword(e.target.value),type:'password'})
       )
     ),
+    mode==='signup'&&h('label',{style:{display:'flex',gap:10,alignItems:'flex-start',marginTop:18,cursor:'pointer'}},
+      h('input',{type:'checkbox',checked:agreed,onChange:e=>setAgreed(e.target.checked),style:{width:20,height:20,marginTop:1,flexShrink:0,accentColor:'#3B82F6'}}),
+      h('span',{style:{fontSize:12,lineHeight:1.5,color:C.silver}},'I am 18 or older. I agree to the Terms of Service and Privacy Policy, and I have read the Health Disclaimer and understand the risks of exercise.')
+    ),
+    mode==='signup'&&h('div',{style:{marginTop:6}},h(LegalLinks,{center:false})),
     error&&h('div',{style:{background:'#EF444415',border:'1px solid #EF444440',borderRadius:10,padding:12,marginTop:16,fontSize:13,color:C.danger}},error),
     h('button',{onClick:handle,disabled:loading,className:'btn',style:{width:'100%',marginTop:24,padding:'16px 0',background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:14,color:'#fff',fontSize:15,fontWeight:800,opacity:loading?0.7:1}},
       loading?'Please wait...':(mode==='signup'?'CREATE ACCOUNT':'SIGN IN')
@@ -278,7 +352,7 @@ const SLIDES=[
   {icon:null,title:'Welcome to HBHM.',body:"I'm Coach Skelly. You only get one body. What you do with it every single day is your choice.",cta:"I'M READY"},
   {icon:'💀',title:"I don't do easy.",body:"Every day: log your non-negotiables, log your food, show me your body. No exceptions. No excuses.",cta:'UNDERSTOOD'},
   {icon:null,title:'Phase 1 — Restore.',body:"Everyone starts here. No exceptions. We fix your foundation first. Rushing to Phase 3 is how people get hurt.",cta:'MAKES SENSE'},
-  {icon:'📋',title:'Daily Non-Negotiables.',body:'Push-ups. Chin-ups. Pull-ups. Sit-ups.\nCrunches. V-Sits. Side Planks.\nCalf Raises. Squats.\n\nEvery. Single. Day.',cta:"I'LL DO IT",highlight:true},
+  {icon:'📋',title:'Daily Non-Negotiables.',body:'Push-ups. Dips. Chin-ups. Pull-ups.\nSit-ups. Crunches. V-Sits. Side Planks.\nCalf Raises. Squats. A run.\n\nEvery. Single. Day.',cta:"I'LL DO IT",highlight:true},
   {icon:'🏆',title:'Earn everything.',body:"Phase 2 earned. Phase 3 earned. Top 5 leaderboard each month earn a free HBHM compression shirt.",cta:"LET'S BUILD"}
 ];
 
@@ -529,7 +603,7 @@ function AssessmentScreen({setScreen,user,profile,setProfile}){
       if(photo){
         const res1=await fetch(SB_URL+'/functions/v1/rapid-handler',{
           method:'POST',
-          headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+          headers:await fnHeaders(),
           body:JSON.stringify({type:'body',images:[photo],mediaType:'image/jpeg'})
         });
         const data1=await res1.json();
@@ -560,7 +634,7 @@ function AssessmentScreen({setScreen,user,profile,setProfile}){
         '. Respond with ONLY JSON, no other text, mapping each exercise id to a starting number, like: {"pushups":25,"dips":10,"chinups":5,"pullups":5,"situps":15,"crunches":15,"vsits":15,"sideplanks":15,"calfraises":25,"squats":25}';
       const res2=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg})
       });
       const data2=await res2.json();
@@ -1487,7 +1561,7 @@ function WorkoutScreen({setScreen,setEx,profile,user,setProfile,workouts,coachPr
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg,systemPrompt:coachPrompt||undefined})
       });
       const data=await res.json();
@@ -1743,7 +1817,7 @@ function JournalScreen({setScreen,user,profile,coachPrompt}){
   const callSkelly=async(message,extraPrompt)=>{
     const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
       method:'POST',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+      headers:await fnHeaders(),
       body:JSON.stringify({message,history:[],systemPrompt:(coachPrompt||'')+extraPrompt})
     });
     const data=await res.json();
@@ -2003,7 +2077,7 @@ function CoachScreen({setScreen,user,profile,coachPrompt}){
       const activePrompt=mode==='mindset'?(MINDSET_PROMPT+ctx):((coachPrompt||'')+ctx);
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:sendMsg,history,systemPrompt:activePrompt})
       });
       const data=await res.json();
@@ -2133,7 +2207,7 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg,systemPrompt:coachPrompt||undefined})
       });
       const data=await res.json();
@@ -2158,7 +2232,7 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg,systemPrompt:coachPrompt||undefined})
       });
       const data=await res.json();
@@ -2228,7 +2302,7 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg,systemPrompt:coachPrompt||undefined})
       });
       const data=await res.json();
@@ -2262,7 +2336,7 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
       try{
         const res=await fetch(SB_URL+'/functions/v1/rapid-handler',{
           method:'POST',
-          headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+          headers:await fnHeaders(),
           body:JSON.stringify({type:'food',image:base64,mediaType:'image/jpeg'})
         });
         const data=await res.json();
@@ -2287,16 +2361,17 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
   };
 
   const totals={cal:meals.reduce((s,m)=>s+(m.cal||0),0),protein:meals.reduce((s,m)=>s+(m.protein||0),0),carbs:meals.reduce((s,m)=>s+(m.carbs||0),0),fat:meals.reduce((s,m)=>s+(m.fat||0),0)};
-  const calGoal=profile?.calorie_target||2200;
   const hasTargets=!!profile?.calorie_target;
-  const pct=Math.min(Math.round((totals.cal/calGoal)*100),100);
+  const ringEnergy=energyStatus(profile?.phase||1,parseInt(burned)||0,totals.cal);
+  const calGoal=ringEnergy?ringEnergy.target:null;
+  const pct=calGoal?Math.min(Math.round((totals.cal/calGoal)*100),100):0;
   const inp={width:'100%',padding:'12px 14px',borderRadius:10,fontSize:14,background:C.navy,border:'1.5px solid #2A3447',color:C.silverBright,outline:'none',boxSizing:'border-box',marginBottom:10};
 
   return h('div',{style:{minHeight:'100vh',background:C.navy,padding:'54px 24px 100px'}},
     h('div',{style:{fontSize:11,color:C.blue,fontWeight:700,letterSpacing:2,marginBottom:4}},'NUTRITION LOG'),
     h('div',{style:{fontSize:26,fontWeight:900,color:C.silverBright,marginBottom:16}},"Today's Fuel"),
-    !hasTargets&&!settingGoals&&h('button',{onClick:()=>setSettingGoals(true),className:'btn',style:{width:'100%',padding:'14px',marginBottom:16,background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:14,color:'#fff',fontSize:13,fontWeight:800}},'💀 ASK SKELLY TO SET MY TARGETS'),
-    hasTargets&&recalDue&&!recalibrating&&h('div',{style:{background:'#F59E0B10',border:'1px solid #F59E0B30',borderRadius:14,padding:16,marginBottom:16}},
+    false&&!hasTargets&&!settingGoals&&h('button',{onClick:()=>setSettingGoals(true),className:'btn',style:{width:'100%',padding:'14px',marginBottom:16,background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:14,color:'#fff',fontSize:13,fontWeight:800}},'💀 ASK SKELLY TO SET MY TARGETS'),
+    false&&hasTargets&&recalDue&&!recalibrating&&h('div',{style:{background:'#F59E0B10',border:'1px solid #F59E0B30',borderRadius:14,padding:16,marginBottom:16}},
       h('div',{style:{display:'flex',gap:10,marginBottom:10}},
         h('span',{style:{fontSize:20}},'📊'),
         h('div',{style:{fontSize:13,color:C.silver,lineHeight:1.5,flex:1}},"It's been "+daysSinceTarget+" days. Time to check if your targets are actually working.")
@@ -2388,7 +2463,7 @@ function NutritionScreen({setScreen,user,profile,setProfile,coachPrompt}){
       ),
       h('div',{style:{flex:1}},
         h('div',{style:{fontSize:28,fontWeight:900,color:C.white}},totals.cal.toLocaleString()),
-        h('div',{style:{fontSize:13,color:C.silverDim}},'of '+calGoal.toLocaleString()+' kcal'+(hasTargets?'':' (default)')),
+        h('div',{style:{fontSize:13,color:C.silverDim}},calGoal?'of '+calGoal.toLocaleString()+' kcal target (from what you burned)':'Enter the calories you burned today to see your target'),
         h('div',{style:{display:'flex',gap:10,marginTop:8,flexWrap:'wrap'}},
           h('div',{style:{fontSize:11,color:C.blue}},totals.protein+(profile?.protein_target?'/'+profile.protein_target:'')+'g protein'),
           h('div',{style:{fontSize:11,color:C.warning}},totals.carbs+(profile?.carbs_target?'/'+profile.carbs_target:'')+'g carbs'),
@@ -2583,7 +2658,7 @@ function ProgressScreen({setScreen,user,profile,setProfile}){
       const context=contextParts.length?contextParts.join('. ')+'. Factor this into your honest assessment - be specific about whether the physique matches expectations for these stats.':'';
       const res=await fetch(SB_URL+'/functions/v1/rapid-handler',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({type:'body',images,mediaType:'image/jpeg',context})
       });
       const data=await res.json();
@@ -2707,13 +2782,13 @@ function LeaderboardScreen({setScreen,profile}){
   useEffect(()=>{
     setLoading(true);
     if(mode==='points'){
-      sb.from('profiles').select('full_name,points,streak,phase,avatar_url').order('points',{ascending:false}).limit(20).then(({data})=>{
-        setUsers(data||[]);
+      sb.rpc('leaderboard_points').then(({data})=>{
+        setUsers((data||[]).map(u=>({...u,full_name:u.display_name})));
         setLoading(false);
       });
     }else{
-      sb.from('profiles').select('full_name,body_score,streak,avatar_url').not('body_score','is',null).order('body_score',{ascending:false}).limit(20).then(({data})=>{
-        setUsers(data||[]);
+      sb.rpc('leaderboard_body').then(({data})=>{
+        setUsers((data||[]).map(u=>({...u,full_name:u.display_name})));
         setLoading(false);
       });
     }
@@ -2840,7 +2915,10 @@ function ProfileScreen({setScreen,user,profile,setProfile}){
     h('input',{value:name,onChange:e=>setName(e.target.value),placeholder:'Your name',style:{width:'100%',padding:'14px 16px',borderRadius:12,fontSize:15,background:C.navyLight,border:'1.5px solid #2A3447',color:C.silverBright,outline:'none',boxSizing:'border-box',marginBottom:12}}),
     h('button',{onClick:saveName,disabled:saving,className:'btn',style:{width:'100%',padding:'14px 0',background:saved?C.success:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:14,fontWeight:800,marginBottom:28}},saved?'✓ Saved':(saving?'Saving...':'SAVE NAME')),
     profile?.is_admin&&h('button',{onClick:()=>setScreen(S.TRAINER),className:'btn',style:{width:'100%',padding:'14px 0',marginBottom:12,background:'linear-gradient(135deg,#1D4ED8,#3B82F6)',borderRadius:12,color:'#fff',fontSize:14,fontWeight:800}},'🛠️ Trainer Dashboard'),
-    h('button',{onClick:signOut,className:'btn',style:{width:'100%',padding:'14px 0',background:'transparent',border:'1px solid #EF444460',borderRadius:12,color:C.danger,fontSize:14,fontWeight:700}},'Sign Out')
+    STRIPE_PORTAL_URL?h('a',{href:STRIPE_PORTAL_URL,target:'_blank',rel:'noopener',style:{display:'block',textAlign:'center',textDecoration:'none',width:'100%',boxSizing:'border-box',padding:'14px 0',marginBottom:12,background:C.navyLight,border:'1px solid #2A3447',borderRadius:12,color:C.silverBright,fontSize:14,fontWeight:700}},'Manage or cancel subscription'):
+    (SUPPORT_EMAIL?h('div',{style:{textAlign:'center',fontSize:12,color:C.silverDim,marginBottom:12}},'To cancel your subscription, email '+SUPPORT_EMAIL):null),
+    h('button',{onClick:signOut,className:'btn',style:{width:'100%',padding:'14px 0',background:'transparent',border:'1px solid #EF444460',borderRadius:12,color:C.danger,fontSize:14,fontWeight:700}},'Sign Out'),
+    h('div',{style:{marginTop:16}},h(LegalLinks,null))
   );
 }
 
@@ -3095,7 +3173,7 @@ function ClientWorkoutEditor({client,workouts,onClose}){
     try{
       const res=await fetch(SB_URL+'/functions/v1/Coach-Skelly',{
         method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+SB_ANON,'apikey':SB_ANON},
+        headers:await fnHeaders(),
         body:JSON.stringify({message:msg})
       });
       const data=await res.json();
